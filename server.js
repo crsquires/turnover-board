@@ -45,16 +45,40 @@ function saveData(data) {
 // code from Render's dashboard (Environment tab) if it ever gets messed up,
 // without depending on already-broken in-app access. Set ACCESS_CODE and/or
 // ADMIN_CODE as environment variables and redeploy to force them.
+//
+// Changing a code also REVOKES anyone already signed in under the old one.
+// This is what makes it possible to actually remove a cleaner: sessions are
+// checked by token, not by code, so without this a departing cleaner's phone
+// would keep working for a year no matter how many times the code changed.
+// Push subscriptions are cleared at the same time, for the same reason —
+// otherwise they'd keep getting notifications after losing access.
 (function applyEnvCodeOverrides() {
   const data = loadData();
   let changed = false;
+  let revoked = false;
+
   if (process.env.ACCESS_CODE && process.env.ACCESS_CODE !== data.accessCode) {
     data.accessCode = process.env.ACCESS_CODE;
+    data.viewerSessions = [];
     changed = true;
+    revoked = true;
+    console.log("ACCESS_CODE changed — signed out every cleaner; they'll need the new code.");
   }
   if (process.env.ADMIN_CODE && process.env.ADMIN_CODE !== data.adminCode) {
     data.adminCode = process.env.ADMIN_CODE;
+    data.adminSessions = [];
     changed = true;
+    revoked = true;
+    console.log("ADMIN_CODE changed — signed out every host; they'll need the new password.");
+  }
+  if (revoked) {
+    // A push subscription isn't tied to a named person — it's just a browser
+    // endpoint — so there's no way to drop one person's and keep the rest.
+    // Clearing them all is the only way to be certain the removed person
+    // stops receiving notifications. Everyone still authorized re-subscribes
+    // the next time they open the app.
+    data.pushSubscriptions = [];
+    console.log("Cleared all push subscriptions — remaining users re-subscribe on next open.");
   }
   if (changed) saveData(data);
 })();
