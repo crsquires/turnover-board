@@ -189,7 +189,7 @@
 <script>
 (function () {
   const root = document.getElementById("root");
-  const APP_VERSION = "2026-09-07T19:36:23Z";
+  const APP_VERSION = "2026-12-24T23:48:00Z";
   const updateBanner = document.getElementById("update-banner");
   let updateAvailable = false;
 
@@ -270,7 +270,22 @@
       const reg = await navigator.serviceWorker.register("/sw.js");
       const existing = await reg.pushManager.getSubscription();
       const hasNotif = "Notification" in window;
-      if (existing) return;
+      if (existing) {
+        // This browser still holds a subscription, but the server may no longer
+        // have it — it clears every stored subscription whenever an access code
+        // is rotated, because a subscription is just a browser endpoint with no
+        // name attached and there's no way to drop one person's and keep the
+        // rest. Re-sending it on every open lets a still-authorized device heal
+        // itself silently. The server ignores one it already has, so this is
+        // free when nothing has changed. Without it, a code rotation would kill
+        // notifications for everyone permanently, with no visible sign of it.
+        try {
+          await api("/push-subscribe", { method: "POST", body: JSON.stringify(existing.toJSON()) });
+        } catch (e) {
+          // Nice-to-have — never block the app on it.
+        }
+        return;
+      }
       if (hasNotif && Notification.permission === "denied") return;
       state.showPushPrompt = true;
       render();
